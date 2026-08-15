@@ -1,48 +1,29 @@
 # pmsm-foc-drive-sim
 
-Electric machines and drives toolkit aimed at EV-style traction motors: a dq-frame
-PMSM model, field oriented control with cascaded PI loops, MTPA and field weakening,
-an SVPWM inverter (ideal and switching), a steady-state induction motor model and a
-brushed DC motor with PI speed control. Everything is plain numpy/scipy and validated
-against closed-form results in pytest.
+People assume you need Simulink to simulate a traction drive, but a dq frame PMSM model, field oriented control with cascaded PI loops, MTPA and field weakening, an SVPWM inverter in both ideal and switching flavours, a steady state induction motor model and a brushed DC motor with PI speed control all fit in plain numpy and scipy. Every result is validated against closed form answers in pytest. The whole thing targets EV style traction motors.
 
 ## Theory summary
 
-Transforms (amplitude invariant): Clarke maps abc to alpha/beta with a 2/3 factor,
-Park rotates by the electrical angle theta so that a balanced set of peak amplitude I
-appears as a constant dq vector of magnitude I.
+Transforms are amplitude invariant. Clarke maps abc to alpha and beta with a 2/3 factor, and Park rotates by the electrical angle theta, so a balanced set of peak amplitude I appears as a constant dq vector of magnitude I.
 
-PMSM in the rotor frame (motor convention):
+PMSM in the rotor frame, motor convention:
 
     v_d = R i_d + L_d di_d/dt - w_e L_q i_q
     v_q = R i_q + L_q di_q/dt + w_e (L_d i_d + psi_pm)
     T_e = 1.5 p [ psi_pm i_q + (L_d - L_q) i_d i_q ]
     J dw_m/dt = T_e - T_load - B w_m,  w_e = p w_m
 
-The second torque term is the reluctance torque; with L_q > L_d it is positive for
-negative i_d, which is why an IPM runs with a current angle ahead of the q axis.
+The second torque term is the reluctance torque. When L_q is larger than L_d it is positive for negative i_d, which is exactly why an IPM runs with a current angle ahead of the q axis.
 
-Field oriented control: the cross-coupling terms w_e L_q i_q and w_e (L_d i_d + psi_pm)
-are fed forward, leaving each axis as a first order plant 1/(L s + R). A PI with
-Kp = L wc and Ki = R wc cancels the plant pole and gives a closed loop wc/(s + wc), so
-the bandwidth equals the design value. The speed loop uses Kp = J ws with the PI zero
-at ws/4, decimated 10x relative to the current loop. All PIs use back-calculation
-anti-windup, and the dq voltage vector is clamped to the SVPWM circle V_dc/sqrt(3).
+Field oriented control feeds forward the cross coupling terms w_e L_q i_q and w_e times L_d i_d plus psi_pm, which leaves each axis as a first order plant 1 over L s plus R. A PI with Kp = L wc and Ki = R wc cancels the plant pole and gives a closed loop wc over s plus wc, so the bandwidth equals the design value. The speed loop uses Kp = J ws with the PI zero at ws/4, decimated 10x relative to the current loop. All PIs use back calculation anti windup, and the dq voltage vector is clamped to the SVPWM circle at V_dc over sqrt 3.
 
-MTPA for a salient machine, for current magnitude I_s and dL = L_q - L_d:
+MTPA for a salient machine, given current magnitude I_s and dL = L_q - L_d:
 
     i_d = ( psi_pm - sqrt(psi_pm^2 + 8 dL^2 I_s^2) ) / (4 dL),  i_q = sqrt(I_s^2 - i_d^2)
 
-Field weakening: above base speed the steady-state voltage magnitude
-|R i + w_e (L i + psi)| exceeds V_max, so the reference is moved along the constant
-torque hyperbola toward negative i_d until the voltage limit is met; if no point on the
-hyperbola inside the current circle satisfies it, the max-torque point on the
-intersection of the current circle and the voltage ellipse is used (torque is reduced).
-The torque-speed envelope is the max torque at each speed subject to both limits.
+Field weakening starts where the voltage runs out. Above base speed the steady state voltage magnitude exceeds V_max, so the reference moves along the constant torque hyperbola toward negative i_d until the voltage limit is met. If no point on the hyperbola inside the current circle satisfies it, the controller falls back to the max torque point on the intersection of the current circle and the voltage ellipse, and torque is reduced. The torque speed envelope is the max torque at each speed subject to both limits.
 
-Induction motor: per-phase equivalent circuit reduced to a Thevenin source seen from the
-rotor branch. Torque T(s) = 3 Vth^2 (Rr/s) / ( ws [ (Rth + Rr/s)^2 + (Xth + Xr)^2 ] ),
-breakdown slip s_max = Rr / sqrt(Rth^2 + (Xth + Xr)^2).
+The induction motor is a per phase equivalent circuit reduced to a Thevenin source seen from the rotor branch. Torque is T(s) = 3 Vth^2 (Rr/s) / ( ws [ (Rth + Rr/s)^2 + (Xth + Xr)^2 ] ), and breakdown slip is s_max = Rr / sqrt(Rth^2 + (Xth + Xr)^2).
 
 ## Layout
 
@@ -66,8 +47,7 @@ breakdown slip s_max = Rr / sqrt(Rth^2 + (Xth + Xr)^2).
     vd, vq = ctrl.update(wm_ref, m.id, m.iq, m.wm, P.p * m.wm)
     m.step(vd, vq, T_load, dt)
 
-Set `speed_loop=False` and write `ctrl.torque_ref` for torque control. `Inverter(V_dc,
-f_pwm, switching=True)` turns the ideal average-value inverter into a sampled PWM one.
+Set `speed_loop=False` and write `ctrl.torque_ref` when you want torque control instead. `Inverter(V_dc, f_pwm, switching=True)` turns the ideal average value inverter into a sampled PWM one.
 
 ## Validation table (pytest, all passing)
 
@@ -82,13 +62,7 @@ f_pwm, switching=True)` turns the ideal average-value inverter into a sampled PW
 
 ## Key numbers from examples (default parameters)
 
-Torque step 0 to 50 N m: 63 percent time 0.2 ms (design 1 kHz gives 0.16 ms, one
-sample delay added), overshoot 0.05 percent. Speed step to 300 rad/s: 12 percent
-overshoot from torque saturation plus the PI zero, 20 N m load dip 12 rad/s, zero
-steady-state error. MTPA at 200 A: i_d = -100 A, i_q = 173 A, T_max = 93.5 N m.
-Base speed about 5300 rpm at 400 V, peak power 65 kW, 32.6 N m still available at
-2000 rad/s in field weakening. Induction motor: breakdown slip 0.136, breakdown
-torque 183 N m, starting torque 55 N m.
+A torque step from 0 to 50 N m hits 63 percent in 0.2 ms, where the 1 kHz design predicts 0.16 ms plus one sample of delay, with 0.05 percent overshoot. A speed step to 300 rad/s overshoots 12 percent because of torque saturation plus the PI zero, dips 12 rad/s under a 20 N m load, and settles with zero steady state error. MTPA at 200 A gives i_d of -100 A, i_q of 173 A and 93.5 N m of torque. Base speed is about 5300 rpm at 400 V, peak power 65 kW, and 32.6 N m is still available at 2000 rad/s in field weakening. The induction motor breaks down at slip 0.136 with 183 N m, and starts with 55 N m.
 
 ## Run
 
