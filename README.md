@@ -117,13 +117,14 @@ a record whose params field is a ready PMSMParams instance.
 
 ## Validation table
 
-A test that recomputes the implementation's own formula proves nothing, so the
-table marks each check as independent, meaning the reference value comes from a
-different method than the implementation, or regression, meaning it only pins
-the current behaviour. Two rows are regression, and they say so. One row is
-honestly a mix of the two, because the induction breakdown check shares the
-Thevenin reduction with the implementation while the curve search around it
-stays independent, and that row says so as well.
+When a test recomputes the same formula the code already ran, all you learn is
+that the code agrees with itself, so the table marks each check as independent,
+meaning the reference value comes from a different method than the
+implementation, or regression, meaning it only pins the current behaviour. Two
+rows are regression, and they say so. One row is honestly a mix of the two,
+because the induction breakdown check shares the Thevenin reduction with the
+implementation while the curve search around it stays independent, and that row
+says so as well.
 
 | Test | Check | Kind |
 |---|---|---|
