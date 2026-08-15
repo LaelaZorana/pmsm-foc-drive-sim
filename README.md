@@ -180,4 +180,6 @@ vehicle example is quasi static at 1 Hz with a lossless gear and inverter.
     python examples/drive_cycle_energy.py  # cycle energy figures and drive_cycle_summary.txt
 
 Dependencies are declared in pyproject.toml, numpy, scipy, matplotlib and
-control, with pytest for the test suite. MIT license.
+control, with pytest for the test suite. The same set is mirrored in
+requirements.txt, which is what continuous integration installs before it runs
+the suite on Python 3.11 and 3.12. MIT license.
