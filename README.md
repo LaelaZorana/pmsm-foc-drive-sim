@@ -1,10 +1,21 @@
 # pmsm-foc-drive-sim
 
-People assume you need Simulink to simulate a traction drive, but a dq frame PMSM model, field oriented control with cascaded PI loops, MTPA and field weakening, an SVPWM inverter in both ideal and switching flavours, a steady state induction motor model and a brushed DC motor with PI speed control all fit in plain numpy and scipy. Every result is validated against closed form answers in pytest. The whole thing targets EV style traction motors.
+A dq frame PMSM model, field oriented control with cascaded PI loops, MTPA and
+field weakening, an SVPWM inverter in both ideal and switching flavours, a
+steady state induction motor model and a brushed DC motor with PI speed
+control, all in plain numpy and scipy. The core physics and the controller
+design equations are validated against closed form answers in pytest, and the
+parts that rest on simulation rather than closed form are tested against
+independent optimisers and averaged models. The validation table below says
+which is which. On top of the machine models sits a small data layer with four
+realistic motor parameter files, two synthetic drive cycle traces and a vehicle
+energy example that reports Wh per km and an efficiency map.
 
 ## Theory summary
 
-Transforms are amplitude invariant. Clarke maps abc to alpha and beta with a 2/3 factor, and Park rotates by the electrical angle theta, so a balanced set of peak amplitude I appears as a constant dq vector of magnitude I.
+Transforms are amplitude invariant. Clarke maps abc to alpha and beta with a
+2/3 factor, and Park rotates by the electrical angle theta, so a balanced set
+of peak amplitude I appears as a constant dq vector of magnitude I.
 
 PMSM in the rotor frame, motor convention:
 
@@ -13,17 +24,59 @@ PMSM in the rotor frame, motor convention:
     T_e = 1.5 p [ psi_pm i_q + (L_d - L_q) i_d i_q ]
     J dw_m/dt = T_e - T_load - B w_m,  w_e = p w_m
 
-The second torque term is the reluctance torque. When L_q is larger than L_d it is positive for negative i_d, which is exactly why an IPM runs with a current angle ahead of the q axis.
+The second torque term is the reluctance torque. When L_q is larger than L_d
+it is positive for negative i_d, which is exactly why an IPM runs with a
+current angle ahead of the q axis.
 
-Field oriented control feeds forward the cross coupling terms w_e L_q i_q and w_e times L_d i_d plus psi_pm, which leaves each axis as a first order plant 1 over L s plus R. A PI with Kp = L wc and Ki = R wc cancels the plant pole and gives a closed loop wc over s plus wc, so the bandwidth equals the design value. The speed loop uses Kp = J ws with the PI zero at ws/4, decimated 10x relative to the current loop. All PIs use back calculation anti windup, and the dq voltage vector is clamped to the SVPWM circle at V_dc over sqrt 3.
+Field oriented control feeds forward the cross coupling terms w_e L_q i_q and
+w_e times L_d i_d plus psi_pm, which leaves each axis as a first order plant 1
+over L s plus R. A PI with Kp = L wc and Ki = R wc cancels the plant pole and
+gives a closed loop wc over s plus wc, so the bandwidth equals the design
+value in continuous time. At the 10 kHz control rate used in the examples the
+one sample computation delay costs real phase at the 1 kHz design bandwidth,
+so the discrete loop is a little slower than the continuous prediction, and
+the test suite checks it at both sample rates with tolerances that say so. The
+speed loop uses Kp = J ws with the PI zero at ws/4, decimated 10x relative to
+the current loop.
+
+Saturation handling has three layers. Each current PI carries back calculation
+anti windup against its own limits, the final circular clamp to the SVPWM
+radius V_dc over sqrt 3 feeds the clamped voltages back through the same back
+calculation term so the integrators always see the true applied output, and
+the field weakening reference generator runs against 95 percent of the linear
+limit so the current PIs keep headroom to regulate. Above base speed the
+achievable torque is fed back to the speed PI as its saturation value, which
+keeps the speed integrator from winding up against torque the drive cannot
+deliver.
 
 MTPA for a salient machine, given current magnitude I_s and dL = L_q - L_d:
 
     i_d = ( psi_pm - sqrt(psi_pm^2 + 8 dL^2 I_s^2) ) / (4 dL),  i_q = sqrt(I_s^2 - i_d^2)
 
-Field weakening starts where the voltage runs out. Above base speed the steady state voltage magnitude exceeds V_max, so the reference moves along the constant torque hyperbola toward negative i_d until the voltage limit is met. If no point on the hyperbola inside the current circle satisfies it, the controller falls back to the max torque point on the intersection of the current circle and the voltage ellipse, and torque is reduced. The torque speed envelope is the max torque at each speed subject to both limits.
+Field weakening starts where the voltage runs out. Above base speed the steady
+state voltage magnitude exceeds the limit, so the reference moves along the
+constant torque hyperbola toward negative i_d, found by root finding rather
+than grid scanning, until the voltage constraint is met. If no point on the
+hyperbola inside the current circle satisfies it, the controller falls back to
+the maximum torque point on the boundary of the feasible set, found by a one
+dimensional search over i_d along whichever constraint binds, and torque is
+reduced. The torque speed envelope is that maximum at each speed.
 
-The induction motor is a per phase equivalent circuit reduced to a Thevenin source seen from the rotor branch. Torque is T(s) = 3 Vth^2 (Rr/s) / ( ws [ (Rth + Rr/s)^2 + (Xth + Xr)^2 ] ), and breakdown slip is s_max = Rr / sqrt(Rth^2 + (Xth + Xr)^2).
+The induction motor is a per phase equivalent circuit reduced to a Thevenin
+source seen from the rotor branch. Torque is T(s) = 3 Vth^2 (Rr/s) / ( ws [
+(Rth + Rr/s)^2 + (Xth + Xr)^2 ] ), and breakdown slip is s_max = Rr /
+sqrt(Rth^2 + (Xth + Xr)^2).
+
+## A design choice worth naming
+
+The default PMSMParams machine has psi_pm/Ld = 0.06/0.3e-3 = 200 A, exactly
+equal to I_max. That is the optimal field weakening design point where the
+characteristic current sits on the current limit circle and the constant power
+speed range is theoretically unbounded, and it is the reason the example power
+envelope keeps rising instead of rolling off. It is a deliberate choice, not a
+coincidence, and it is not representative of every machine. The drone
+outrunner in data/motors/ has psi_pm/Ld well above I_max and its envelope
+collapses at speed, which the tests check.
 
 ## Layout
 
@@ -32,41 +85,99 @@ The induction motor is a per phase equivalent circuit reduced to a Thevenin sour
     src/drives/foc.py          PIController, design_current_pi, design_speed_pi,
                                mtpa_currents, mtpa_angle, mtpa_for_torque,
                                field_weakening_currents, max_torque_at_speed,
-                               torque_speed_envelope, FOCController
+                               corner_speed, torque_speed_envelope, FOCController
     src/drives/inverter.py     svpwm_limit, svpwm_duties, Inverter (ideal or switching)
     src/drives/induction.py    InductionParams, InductionMotor (torque_at_slip, breakdown)
     src/drives/dcmotor.py      DCMotorParams, DCMotor, design_dc_speed_pi
-    examples/run_all.py        produces every figure in figures/ plus figures/summary.txt
-    tests/test_drives.py       validation suite
+    src/drives/params.py       load_motor, load_drive_cycle for the files under data/
+    data/motors/               four motor parameter files with source notes
+    data/drive_cycles/         synthetic WLTP class 3 and US06 shaped 1 Hz traces
+    examples/run_all.py        produces every drive figure in figures/ plus summary.txt
+    examples/drive_cycle_energy.py  vehicle energy over the cycles, efficiency map
+    tests/                     validation suite
 
 ## API sketch
 
-    from drives import PMSMParams, PMSM, FOCController, Inverter
+    from drives import PMSMParams, PMSM, FOCController, Inverter, load_motor
     P = PMSMParams(R=0.05, Ld=0.3e-3, Lq=0.6e-3, psi_pm=0.06, p=4, J=0.01, I_max=200, V_dc=400)
     m = PMSM(P); ctrl = FOCController(P, Ts=1e-4, current_bw_hz=1000, speed_bw_hz=20)
     vd, vq = ctrl.update(wm_ref, m.id, m.iq, m.wm, P.p * m.wm)
     m.step(vd, vq, T_load, dt)
 
-Set `speed_loop=False` and write `ctrl.torque_ref` when you want torque control instead. `Inverter(V_dc, f_pwm, switching=True)` turns the ideal average value inverter into a sampled PWM one.
+Set `speed_loop=False` and write `ctrl.torque_ref` when you want torque
+control instead. `Inverter(V_dc, f_pwm, switching=True)` turns the ideal
+average value inverter into a sampled PWM one. `load_motor("prius_2010_ipm")`
+returns a record whose params field is a ready PMSMParams instance.
 
-## Validation table (pytest, all passing)
+## Validation table
 
-| Test | Check | Result |
+The table marks each check as independent, meaning the reference value comes
+from a different method than the implementation, or regression, meaning it
+pins the current behaviour.
+
+| Test | Check | Kind |
 |---|---|---|
-| Clarke/Park round trip | dq to abc to dq, 50 random points, plus amplitude invariance | error < 1e-12 |
-| PMSM steady-state torque | RK4 model driven with analytic ss voltages converges to (i_d, i_q, T_e) | rel err < 1e-3 |
-| Current loop bandwidth | -3 dB of closed loop vs 800 Hz design, and 63 percent rise time of discrete PI sim | within 2 percent / 5 percent |
-| MTPA angle (salient, Ld 0.25 mH, Lq 0.70 mH) | closed form vs numeric torque maximisation, 4 current levels | within 0.05 A |
-| Field weakening | reference honours current circle and voltage limit at 4 speeds | pass |
-| Induction breakdown | argmax of T(s) vs closed-form s_max, T_max | 0.2 percent / 0.01 percent |
+| Clarke/Park round trip | dq to abc to dq, 50 random points, amplitude invariance | independent |
+| PMSM steady state currents | RK4 model driven with analytic ss voltages converges to the commanded point | independent |
+| PMSM torque value | same formula as the implementation | regression |
+| Current loop bandwidth | -3 dB point vs design, discrete rise time at 100 kHz and at the 10 kHz rate the examples use | independent |
+| MTPA | closed form vs numeric torque maximisation at 4 current levels | independent |
+| MTPA angle expression | same closed form as the implementation | regression |
+| Field weakening feasibility | reference honours current circle and voltage limit at 4 speeds | independent |
+| Max torque at speed | against SLSQP with both constraints at 3 speeds | independent |
+| mtpa_for_torque | torque round trip and clip behaviour | independent |
+| Corner speed | root of the voltage equation, 4936 rpm for the default machine | independent |
+| SVPWM duties | zero sequence centering, range, radial clamp | independent |
+| Switching inverter | period average of the switched voltage matches the ideal inverter | independent |
+| FOCController | torque step steady state, full speed loop tracking and overshoot | independent |
+| DC motor | steady state vs circuit algebra, PI rise time and load rejection | independent |
+| Induction breakdown | argmax of T(s) vs closed form s_max, T_max | shared Thevenin, curve check independent |
+| Data loaders and cycles | all four motor files load, cycle statistics match the published values, energy sanity | independent |
 
-## Key numbers from examples (default parameters)
+## Key numbers from examples
 
-A torque step from 0 to 50 N m hits 63 percent in 0.2 ms, where the 1 kHz design predicts 0.16 ms plus one sample of delay, with 0.05 percent overshoot. A speed step to 300 rad/s overshoots 12 percent because of torque saturation plus the PI zero, dips 12 rad/s under a 20 N m load, and settles with zero steady state error. MTPA at 200 A gives i_d of -100 A, i_q of 173 A and 93.5 N m of torque. Base speed is about 5300 rpm at 400 V, peak power 65 kW, and 32.6 N m is still available at 2000 rad/s in field weakening. The induction motor breaks down at slip 0.136 with 183 N m, and starts with 55 N m.
+All from `figures/summary.txt` with the default machine. A torque step from 0
+to 50 N m reaches 63 percent in 0.19 ms measured at plant step resolution and
+interpolated. The 1 kHz first order prediction would say 0.16 ms plus a sample
+of delay, but the step is voltage limited at its start, so the linear
+prediction is only an approximation and the honest statement is the measured
+number. A speed step to 300 rad/s overshoots 11.9 percent because of torque
+saturation plus the PI zero, dips 12.1 rad/s under a 20 N m load, and settles
+with zero steady state error. MTPA at 200 A gives i_d of -100 A, i_q of 173 A
+and 93.5 N m. The corner speed, where the MTPA point at 200 A first hits the
+voltage limit with resistance included, is 4936 rpm at 400 V, found by root
+finding rather than by thresholding a sampled envelope. Peak power over the
+plotted range is 65.3 kW and 32.7 N m is still available at 2000 rad/s in
+field weakening. The switching inverter example resolves the 10 kHz carrier
+with 200 plant steps per period and shows about 1 A of peak to peak i_q ripple
+at the carrier frequency. The induction motor breaks down at slip 0.136 with
+183 N m and starts with 55 N m.
+
+Over the synthetic WLTP shaped cycle the Prius style IPM drive draws 98.5 Wh
+per km at the battery terminals with full value regeneration, and 121.4 Wh per
+km over the US06 shaped trace. Those figures cover motor copper and iron loss
+only, so they sit below published vehicle level consumption, which also pays
+for the inverter, the battery, the gearbox and the auxiliaries.
+
+## Limitations
+
+The machine model has constant inductances, so no magnetic saturation, and no
+core loss inside the dynamic model. The drive cycle example adds a simple iron
+loss term at the operating point level, stated in the example docstring. There
+is no temperature dependence, no inverter dead time, no sensor delay or noise,
+and the current loop design is continuous time with the discrete penalty
+tested rather than designed for. The field weakening reference generator uses
+steady state voltage equations with a fixed 95 percent margin instead of a
+closed loop voltage regulator. The drive cycle traces are synthetic shapes
+matching published statistics, not the official tabulated cycles, and the
+vehicle example is quasi static at 1 Hz with a lossless gear and inverter.
 
 ## Run
 
+    pip install -e .
     python -m pytest -q
-    python examples/run_all.py     # writes figures/*.png and figures/summary.txt
+    python examples/run_all.py             # drive figures and figures/summary.txt
+    python examples/drive_cycle_energy.py  # cycle energy figures and drive_cycle_summary.txt
 
-Requires numpy, scipy, matplotlib, control, pytest.
+Dependencies are declared in pyproject.toml, numpy, scipy, matplotlib and
+control, with pytest for the test suite. MIT license.

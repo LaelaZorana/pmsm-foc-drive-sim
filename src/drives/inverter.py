@@ -40,6 +40,7 @@ class Inverter:
         self.T_pwm = 1.0 / f_pwm
         self.duties = np.full(3, 0.5)
         self.saturated = False
+        self._v_ab = (0.0, 0.0)
 
     def command(self, v_alpha, v_beta):
         """Called once per control period; sets duties (switching) or stores vector."""
@@ -62,4 +63,6 @@ class Inverter:
         return tuple(pole - vn)
 
     def output_alpha_beta(self, t):
+        if not self.switching:
+            return self._v_ab
         return clarke(*self.output(t))

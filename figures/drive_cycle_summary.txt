@@ -1,0 +1,6 @@
+wltp_class3_synthetic_distance_km: 23.267
+wltp_class3_synthetic_wh_per_km: 98.53
+wltp_class3_synthetic_clipped_samples: 71
+us06_synthetic_distance_km: 12.890
+us06_synthetic_wh_per_km: 121.35
+us06_synthetic_clipped_samples: 14

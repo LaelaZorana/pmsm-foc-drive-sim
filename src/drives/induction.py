@@ -22,6 +22,13 @@ class InductionParams:
     Xr: float = 1.2
     Xm: float = 30.0
 
+    def __post_init__(self):
+        if not (self.V_phase > 0 and self.f > 0 and self.Rs >= 0 and self.Rr > 0
+                and self.Xs >= 0 and self.Xr >= 0 and self.Xm > 0):
+            raise ValueError("electrical parameters must be positive")
+        if not (isinstance(self.p, int) and self.p >= 1):
+            raise ValueError("p must be a positive integer")
+
 
 class InductionMotor:
     def __init__(self, params: InductionParams):
@@ -67,6 +74,8 @@ class InductionMotor:
 
     def stator_current(self, s):
         P = self.P
-        Zr = P.Rr / s + 1j * P.Xr
+        s = float(s)
+        s_safe = s if abs(s) >= 1e-9 else 1e-9
+        Zr = P.Rr / s_safe + 1j * P.Xr
         Zpar = (1j * P.Xm * Zr) / (1j * P.Xm + Zr)
         return P.V_phase / (P.Rs + 1j * P.Xs + Zpar)

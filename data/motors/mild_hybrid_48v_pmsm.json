@@ -1,0 +1,31 @@
+{
+  "name": "mild_hybrid_48v_pmsm",
+  "type": "pmsm",
+  "description": "48 V belt starter generator class PMSM, around 12 kW peak and 25 N m class torque as typical for P0 mild hybrid machines. Representative parameters, not a specific product.",
+  "source": "Representative of published 48 V BSG machines from tier one suppliers. Invented values at datasheet order of magnitude.",
+  "electrical": {
+    "R": 0.005,
+    "Ld": 4.0e-5,
+    "Lq": 6.5e-5,
+    "psi_pm": 0.0095,
+    "p": 4,
+    "J": 0.004,
+    "B": 2e-4,
+    "I_max": 350.0,
+    "V_dc": 48.0
+  },
+  "loss": {
+    "iron_coeff": 0.02,
+    "note": "P_fe = iron_coeff * (w_e * psi_s)^2"
+  },
+  "vehicle": {
+    "mass_kg": 1400.0,
+    "Crr": 0.010,
+    "Cd": 0.30,
+    "frontal_area_m2": 2.3,
+    "wheel_radius_m": 0.31,
+    "gear_ratio": 10.0,
+    "air_density": 1.225,
+    "note": "gear_ratio here is belt ratio times final drive, only meaningful for boost torque studies, the 48 V machine does not propel the vehicle alone"
+  }
+}

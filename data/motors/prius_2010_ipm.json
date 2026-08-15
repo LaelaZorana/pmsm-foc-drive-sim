@@ -1,0 +1,30 @@
+{
+  "name": "prius_2010_ipm",
+  "type": "pmsm",
+  "description": "Traction IPM in the style of the 2010 Toyota Prius MG2. Representative parameters at published order of magnitude, not measured values. The real machine is an 8 pole interior magnet design rated 60 kW peak with about 207 N m peak torque, run from a boosted DC link up to 650 V. Inductances and flux linkage are chosen to land in the range reported by the ORNL teardown evaluations of the 2004 and 2010 Prius drives.",
+  "source": "Representative, guided by ORNL benchmarking reports on Prius traction drives (Burress et al., ORNL/TM-2010/253). Not a datasheet copy.",
+  "electrical": {
+    "R": 0.07,
+    "Ld": 1.6e-3,
+    "Lq": 2.7e-3,
+    "psi_pm": 0.174,
+    "p": 4,
+    "J": 0.025,
+    "B": 1e-3,
+    "I_max": 160.0,
+    "V_dc": 650.0
+  },
+  "loss": {
+    "iron_coeff": 0.008,
+    "note": "P_fe = iron_coeff * (w_e * psi_s)^2 with psi_s the stator flux magnitude, a simple eddy-current-shaped model"
+  },
+  "vehicle": {
+    "mass_kg": 1530.0,
+    "Crr": 0.009,
+    "Cd": 0.25,
+    "frontal_area_m2": 2.2,
+    "wheel_radius_m": 0.317,
+    "gear_ratio": 3.9,
+    "air_density": 1.225
+  }
+}

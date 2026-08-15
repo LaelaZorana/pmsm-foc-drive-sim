@@ -18,6 +18,11 @@ class DCMotorParams:
     B: float = 1e-4
     V_max: float = 48.0
 
+    def __post_init__(self):
+        if not (self.R > 0 and self.L > 0 and self.Kt > 0 and self.J > 0
+                and self.B >= 0 and self.V_max > 0):
+            raise ValueError("R, L, Kt, J, V_max must be positive and B nonnegative")
+
 
 class DCMotor:
     def __init__(self, params: DCMotorParams):
@@ -40,7 +45,8 @@ class DCMotor:
 
 
 def design_dc_speed_pi(P: DCMotorParams, bandwidth_hz, Ts):
-    """Speed PI on w/v plant ~ (Kt/R) / (J s + B + Kt^2/R) with pole/zero cancellation."""
+    """Speed PI on the w/v plant, approximately (Kt/R) / (J s + B + Kt^2/R),
+    with pole/zero cancellation."""
     ws = 2 * np.pi * bandwidth_hz
     Beq = P.B + P.Kt ** 2 / P.R
     K = P.Kt / P.R

@@ -24,6 +24,22 @@ class PMSMParams:
     I_max: float = 200.0   # current limit (peak phase) [A]
     V_dc: float = 400.0    # DC link [V]
 
+    # Note on the defaults: they are representative of an EV traction IPM and
+    # are invented, not measured from a specific machine. The characteristic
+    # current psi_pm/Ld = 0.06/0.3e-3 = 200 A equals I_max by deliberate
+    # choice. That is the optimal field-weakening design point where the
+    # constant-power speed range is theoretically unbounded, which is why the
+    # example power envelope keeps rising instead of rolling off. Machines
+    # with psi_pm/Ld > I_max show the finite envelope; see data/motors/.
+
+    def __post_init__(self):
+        if not (self.R >= 0 and self.Ld > 0 and self.Lq > 0 and self.psi_pm >= 0):
+            raise ValueError("R must be nonnegative, Ld, Lq positive, psi_pm nonnegative")
+        if not (isinstance(self.p, int) and self.p >= 1):
+            raise ValueError("p must be a positive integer")
+        if not (self.J > 0 and self.B >= 0 and self.I_max > 0 and self.V_dc > 0):
+            raise ValueError("J, I_max, V_dc must be positive and B nonnegative")
+
 
 def torque(P: PMSMParams, id_, iq):
     """Electromagnetic torque incl. reluctance term."""
