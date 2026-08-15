@@ -1,18 +1,17 @@
 # pmsm-foc-drive-sim
 
-Most motor drive code hands you a simulation and a tidy plot of i_q settling,
-and after that you are simply expected to trust it. This is a dq frame PMSM
-model with field oriented control on cascaded PI loops, MTPA and field
-weakening, an SVPWM inverter in both ideal and switching flavours, a steady
-state induction motor model and a brushed DC motor with PI speed control, all
-in plain numpy and scipy. The other half is what the repo is really about. The
-core physics and the controller design equations get checked against closed
-form answers in pytest, and where no closed form exists to check against, the
-simulation is pinned to independent optimisers and averaged models instead, so
-the validation table below tells you which kind of check every row is. On top
-of the machine models sits a small data layer with four realistic motor
-parameter files, two synthetic drive cycle traces and a vehicle energy example
-that reports Wh per km and an efficiency map.
+The equations behind field oriented control fit on about a page, and most of
+that page is further down this README. Writing them into code isn't the hard
+part either. The hard part is proving the code is right, because a dq model
+will integrate its way to a smooth confident wrong answer and never once
+complain, so this repo is built around the checking rather than around the
+simulating. The core physics and the controller design equations get checked
+against closed form answers in pytest, and where no closed form exists to
+check against, the simulation is pinned to independent optimisers and averaged
+models instead, so the validation table below tells you which kind of check
+every row is. Under all that sit PMSM, induction and brushed DC machine models
+in plain numpy and scipy, with four motor parameter files and two synthetic
+drive cycle traces feeding a vehicle energy example.
 
 ## Theory summary
 
@@ -121,7 +120,10 @@ a record whose params field is a ready PMSMParams instance.
 A test that recomputes the implementation's own formula proves nothing, so the
 table marks each check as independent, meaning the reference value comes from a
 different method than the implementation, or regression, meaning it only pins
-the current behaviour. Two rows are regression, and they say so.
+the current behaviour. Two rows are regression, and they say so. One row is
+honestly a mix of the two, because the induction breakdown check shares the
+Thevenin reduction with the implementation while the curve search around it
+stays independent, and that row says so as well.
 
 | Test | Check | Kind |
 |---|---|---|
@@ -153,16 +155,25 @@ is only an approximation and the measured number is the honest one to quote. A
 speed step to 300 rad/s overshoots 11.9 percent, which is torque saturation and
 the PI zero together rather than a tuning mistake, dips 12.1 rad/s under a
 20 N m load and comes back with zero steady state error. MTPA at 200 A puts
-i_d at -100 A and i_q at 173 A for 93.5 N m. Corner speed, the point where
-the MTPA current at 200 A first hits the voltage limit with resistance
-included, is 4936 rpm at 400 V, and it's found by root finding rather than by
-thresholding a sampled envelope, so it doesn't shift when you change the plot
-resolution. Peak power over the plotted range is 65.3 kW, and there's still
-32.7 N m available at 2000 rad/s in field weakening. The switching inverter
-example resolves the 10 kHz carrier with 200 plant steps per period, so the
-ripple isn't an artefact of coarse stepping, and it comes out at about 1 A of
-peak to peak i_q ripple at the carrier frequency. The induction motor breaks
-down at slip 0.136 with 183 N m and starts with 55 N m.
+i_d at -100 A and i_q at 173 A for 93.5 N m. Half the current budget goes to
+i_d there. That half isn't wasted, it's what buys the reluctance torque, so
+the same 200 A of copper and inverter silicon makes more torque than the
+magnet on its own ever could. Corner speed, the point where the MTPA current
+at 200 A first hits the voltage limit with resistance included, is 4936 rpm at
+400 V, which is where the machine stops being current limited and starts being
+voltage limited, so every rpm past it has to be bought with negative i_d. It's
+found by root finding rather than by thresholding a sampled envelope, so it
+doesn't shift when you change the plot resolution. Peak power over the plotted
+range is 65.3 kW, and there's still 32.7 N m available at 2000 rad/s in field
+weakening. Multiply those last two and you get the peak power back, which is
+the flat envelope from the design choice above showing up in the numbers
+instead of only in the prose. The switching inverter example resolves the
+10 kHz carrier with 200 plant steps per period, so the ripple isn't an
+artefact of coarse stepping, and it comes out at about 1 A of peak to peak i_q
+ripple at the carrier frequency. Against a 200 A machine that's noise. The
+induction motor breaks down at slip 0.136 with 183 N m and starts with 55 N m,
+so a direct start gives you under a third of what the machine can do once it's
+already turning.
 
 Over the synthetic WLTP shaped cycle the Prius style IPM drive draws 98.5 Wh
 per km at the battery terminals with full value regeneration, and 121.4 Wh per
